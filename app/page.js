@@ -2,11 +2,10 @@
 
 import { useEffect, useRef } from 'react';
 import { gsap } from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { Observer } from 'gsap/Observer';
 import WORDS from './data/words.json';
 
-gsap.registerPlugin(ScrollTrigger);
-const LOOP_WORDS = WORDS.length > 1 ? [...WORDS, WORDS[0]] : WORDS;
+gsap.registerPlugin(Observer);
 
 export default function HomePage() {
   const wrapperRef = useRef(null);
@@ -14,50 +13,17 @@ export default function HomePage() {
   const wordRefs = useRef([]);
 
   useEffect(() => {
-    const wrapper = wrapperRef.current;
     const video = videoRef.current;
-    if (!wrapper || !video) return;
+    if (!video) return;
 
     const ctx = gsap.context(() => {
-      let maxVideoTime = 0;
-
-      const setupVideoTimeline = () => {
-        maxVideoTime = Math.max(video.duration - 0.05, 0);
-
-        if (maxVideoTime <= 0) return;
-
-        gsap.to(video, {
-          currentTime: maxVideoTime,
-          ease: 'none',
-          scrollTrigger: {
-            trigger: wrapper,
-            start: 'top top',
-            end: 'bottom bottom',
-            scrub: true,
-          },
-        });
-      };
-
-      if (video.readyState >= 1) {
-        setupVideoTimeline();
-      } else {
-        video.addEventListener('loadedmetadata', setupVideoTimeline, { once: true });
-      }
-
-      const textTl = gsap.timeline({
-        scrollTrigger: {
-          trigger: wrapper,
-          start: 'top top',
-          end: 'bottom bottom',
-          scrub: true,
-        },
-      });
+      const textTl = gsap.timeline({ paused: true });
 
       wordRefs.current.forEach((wordEl, index) => {
         if (!wordEl) return;
         const exitScale = window.innerWidth < 768 ? 6.5 : 9;
 
-        const step = 1 / LOOP_WORDS.length;
+        const step = 1 / WORDS.length;
         const appearStart = index * step;
         const appearEnd = appearStart + step * 0.75;
 
@@ -79,14 +45,50 @@ export default function HomePage() {
           appearEnd,
         );
       });
-    }, wrapper);
+      textTl.totalProgress(0);
+
+      const state = { p: 0 };
+      let maxVideoTime = 0;
+
+      const render = () => {
+        const wrapped = gsap.utils.wrap(0, 1, state.p);
+        textTl.totalProgress(wrapped);
+        if (maxVideoTime > 0) {
+          video.currentTime = wrapped * maxVideoTime;
+        }
+      };
+
+      const moveBy = (delta) => {
+        state.p += delta;
+        render();
+      };
+
+      const setVideoDuration = () => {
+        maxVideoTime = Math.max(video.duration - 0.05, 0);
+        render();
+      };
+
+      if (video.readyState >= 1) setVideoDuration();
+      else video.addEventListener('loadedmetadata', setVideoDuration, { once: true });
+
+      Observer.create({
+        target: window,
+        type: 'wheel,touch,pointer',
+        wheelSpeed: -1,
+        tolerance: 2,
+        preventDefault: true,
+        onChangeY: (self) => {
+          moveBy(self.deltaY * 0.00065);
+        },
+      });
+    }, wrapperRef);
 
     return () => ctx.revert();
   }, []);
 
   return (
     <main className="bg-black text-white">
-      <section ref={wrapperRef} className="relative" style={{ height: `${LOOP_WORDS.length * 120}vh` }}>
+      <section ref={wrapperRef} className="relative h-screen">
         <div className="sticky top-0 h-screen overflow-hidden">
           <video
             ref={videoRef}
@@ -100,7 +102,7 @@ export default function HomePage() {
           <div className="absolute inset-0 z-10 bg-black/30" />
 
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-            {LOOP_WORDS.map((word, index) => (
+            {WORDS.map((word, index) => (
               <h1
                 key={`${word}-${index}`}
                 ref={(el) => {
